@@ -1,0 +1,61 @@
+---
+import Panel from "../../../layouts/Panel.astro";
+import Alert from "../../../components/Alert.astro";
+import Stat from "../../../components/panel/Stat.astro";
+import InvoiceTable from "../../../components/panel/InvoiceTable.astro";
+import MonthlyBars from "../../../components/panel/MonthlyBars.astro";
+import { db } from "../../../lib/db";
+import { fmtMoney } from "../../../lib/format";
+import { handleInvoicePost } from "../../../lib/invoices";
+import { monthlyRevenue } from "../../../lib/stats";
+
+const user = Astro.locals.user!;
+let error: string | null = null;
+if (Astro.request.method === "POST") {
+  error = await handleInvoicePost(await Astro.request.formData(), user);
+  if (!error) return Astro.redirect(Astro.url.pathname + "?ok=1");
+}
+
+const preCase = Astro.url.searchParams.get("caso") ?? "";
+const [invoices, myCases, owners, months, paid, pending] = await Promise.all([
+  db.invoice.findMany({ where: { vetId: user.id }, include: { owner: { select: { name: true } }, vet: { select: { name: true } } }, orderBy: { createdAt: "desc" }, take: 100 }),
+  db.case.findMany({ where: { vetId: user.id }, include: { pet: true, owner: { select: { name: true } } }, orderBy: { updatedAt: "desc" }, take: 50 }),
+  db.user.findMany({ where: { role: "PROPIETARIO", OR: [{ cases: { some: { vetId: user.id } } }, { appointments: { some: { vetId: user.id } } }] }, select: { id: true, name: true, email: true }, orderBy: { name: "asc" } }),
+  monthlyRevenue(6, user.id),
+  db.invoice.aggregate({ _sum: { amount: true }, where: { vetId: user.id, status: "PAGADA" } }),
+  db.invoice.aggregate({ _sum: { amount: true }, _count: true, where: { vetId: user.id, status: "PENDIENTE" } }),
+]);
+---
+<Panel title="Facturación" subtitle="Emite facturas a tus pacientes y registra los pagos.">
+  <Alert type="ok" message={Astro.url.searchParams.has("ok") ? "Facturación actualizada." : null} />
+  <Alert message={error} />
+  <div class="grid gap-4 sm:grid-cols-3">
+    <Stat label="Cobrado (total)" value={fmtMoney(paid._sum.amount ?? 0)} icon="receipt" />
+    <Stat label="Por cobrar" value={fmtMoney(pending._sum.amount ?? 0)} icon="clock" hint={`${pending._count} factura(s) pendiente(s)`} />
+    <Stat label="Este mes" value={fmtMoney(months.at(-1)?.value ?? 0)} icon="chart" />
+  </div>
+
+  <div class="mt-6 grid gap-6 lg:grid-cols-[1fr_360px]">
+    <MonthlyBars title="Cobrado por mes" data={months} />
+    <form method="post" class="card space-y-3">
+      <h2 class="font-bold">Nueva factura</h2>
+      <input type="hidden" name="action" value="create" />
+      <div><label class="label" for="caseId">Caso</label>
+        <select class="input" id="caseId" name="caseId">
+          <option value="">— Sin caso (elige propietario) —</option>
+          {myCases.map((c) => <option value={c.id} selected={preCase === c.id}>{c.pet.name} · {c.title} ({c.owner.name})</option>)}
+        </select></div>
+      <div><label class="label" for="ownerId">Propietario</label>
+        <select class="input" id="ownerId" name="ownerId">
+          <option value="">— Se toma del caso —</option>
+          {owners.map((o) => <option value={o.id}>{o.name} ({o.email})</option>)}
+        </select></div>
+      <div><label class="label" for="concept">Concepto</label><input class="input" id="concept" name="concept" required maxlength="200" placeholder="Ej.: Osteosíntesis de fémur" /></div>
+      <div><label class="label" for="amount">Monto (USD)</label><input class="input" id="amount" name="amount" required inputmode="decimal" placeholder="0.00" /></div>
+      <button class="btn-brand w-full">Emitir factura</button>
+    </form>
+  </div>
+
+  <h2 class="mb-3 mt-8 font-bold">Mis facturas</h2>
+  <InvoiceTable invoices={invoices} />
+</Panel>

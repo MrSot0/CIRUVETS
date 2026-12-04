@@ -1,0 +1,4 @@
+---
+import { ROLE_HOME } from "../../lib/auth";
+return Astro.redirect(ROLE_HOME[Astro.locals.user!.role]);
+---

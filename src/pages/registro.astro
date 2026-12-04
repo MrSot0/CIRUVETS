@@ -1,0 +1,44 @@
+---
+import Auth from "../layouts/Auth.astro";
+import Alert from "../components/Alert.astro";
+import { db } from "../lib/db";
+import { createSession, hashPassword, safeNext } from "../lib/auth";
+import { str, isEmail, rateLimit } from "../lib/forms";
+
+const next = Astro.url.searchParams.get("next");
+if (Astro.locals.user) return Astro.redirect("/panel");
+
+let error: string | null = null;
+const v = { name: "", email: "", phone: "" };
+if (Astro.request.method === "POST") {
+  const fd = await Astro.request.formData();
+  v.name = str(fd, "name", 80);
+  v.email = str(fd, "email", 120).toLowerCase();
+  v.phone = str(fd, "phone", 30);
+  const password = str(fd, "password", 200);
+  if (!rateLimit(`register:${Astro.clientAddress}`, 5, 60 * 60_000)) error = "Demasiados registros desde esta conexión. Intenta más tarde.";
+  else if (v.name.length < 2) error = "Escribe tu nombre.";
+  else if (!isEmail(v.email)) error = "El correo no es válido.";
+  else if (password.length < 8) error = "La contraseña debe tener al menos 8 caracteres.";
+  else if (await db.user.findUnique({ where: { email: v.email } })) error = "Ya existe una cuenta con ese correo.";
+  else {
+    // El registro público siempre crea propietarios; los demás roles los asigna un administrador.
+    const user = await db.user.create({
+      data: { name: v.name, email: v.email, phone: v.phone || null, passwordHash: await hashPassword(password), role: "PROPIETARIO" },
+    });
+    await createSession(Astro.cookies, { id: user.id, name: user.name, email: user.email, role: "PROPIETARIO" });
+    return Astro.redirect(safeNext(next, "/panel/propietario/mascotas?bienvenida=1"));
+  }
+}
+---
+<Auth title="Crear cuenta" subtitle="Registra a tus mascotas y agenda citas en línea.">
+  <Alert message={error} />
+  <form method="post" class="space-y-4">
+    <div><label class="label" for="name">Nombre y apellido</label><input class="input" id="name" name="name" required maxlength="80" autocomplete="name" value={v.name} /></div>
+    <div><label class="label" for="email">Correo</label><input class="input" id="email" name="email" type="email" required autocomplete="email" value={v.email} /></div>
+    <div><label class="label" for="phone">Teléfono (WhatsApp)</label><input class="input" id="phone" name="phone" type="tel" autocomplete="tel" placeholder="0414-0000000" value={v.phone} /></div>
+    <div><label class="label" for="password">Contraseña</label><input class="input" id="password" name="password" type="password" required minlength="8" autocomplete="new-password" /><p class="mt-1 text-xs text-ink-soft">Mínimo 8 caracteres.</p></div>
+    <button class="btn-primary w-full py-3">Crear cuenta</button>
+  </form>
+  <p class="mt-6 text-center text-sm text-ink-soft">¿Ya tienes cuenta? <a class="font-semibold text-brand-700" href={`/login${next ? `?next=${encodeURIComponent(next)}` : ""}`}>Ingresa</a></p>
+</Auth>

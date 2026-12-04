@@ -1,0 +1,83 @@
+---
+import Panel from "../../../layouts/Panel.astro";
+import Stat from "../../../components/panel/Stat.astro";
+import MonthlyBars from "../../../components/panel/MonthlyBars.astro";
+import { db } from "../../../lib/db";
+import { fmtMoney, fmtDate } from "../../../lib/format";
+import { monthlyRevenue } from "../../../lib/stats";
+import { SERVICES } from "../../../lib/site";
+import { ROLE_LABEL, type Role } from "../../../lib/auth";
+
+const since30 = new Date(Date.now() - 30 * 864e5);
+const [byRole, newUsers, pets, apptByStatus, apptByService, casesByStatus, paid, pending, months, byVet, latestUsers, unread] = await Promise.all([
+  db.user.groupBy({ by: ["role"], _count: true }),
+  db.user.count({ where: { createdAt: { gte: since30 } } }),
+  db.pet.count(),
+  db.appointment.groupBy({ by: ["status"], _count: true }),
+  db.appointment.groupBy({ by: ["service"], _count: true }),
+  db.case.groupBy({ by: ["status"], _count: true }),
+  db.invoice.aggregate({ _sum: { amount: true }, where: { status: "PAGADA" } }),
+  db.invoice.aggregate({ _sum: { amount: true }, _count: true, where: { status: "PENDIENTE" } }),
+  monthlyRevenue(6),
+  db.invoice.groupBy({ by: ["vetId"], _sum: { amount: true }, where: { status: "PAGADA" } }),
+  db.user.findMany({ orderBy: { createdAt: "desc" }, take: 6, select: { name: true, email: true, role: true, createdAt: true } }),
+  db.contactMessage.count({ where: { read: false } }),
+]);
+const count = (arr: { _count: number }[]) => arr.reduce((s, x) => s + x._count, 0);
+const roleCount = (r: Role) => byRole.find((x) => x.role === r)?._count ?? 0;
+const statusCount = (arr: { status: string; _count: number }[], s: string) => arr.find((x) => x.status === s)?._count ?? 0;
+const vets = await db.user.findMany({ where: { id: { in: byVet.map((v) => v.vetId) } }, select: { id: true, name: true } });
+const vetRows = byVet.map((v) => ({ name: vets.find((x) => x.id === v.vetId)?.name ?? "—", total: v._sum.amount ?? 0 })).sort((a, b) => b.total - a.total);
+const services = SERVICES.map((s) => ({ name: s.name, n: apptByService.find((x) => x.service === s.slug)?._count ?? 0 })).sort((a, b) => b.n - a.n);
+const maxSvc = Math.max(1, ...services.map((s) => s.n));
+---
+<Panel title="Estadísticas" subtitle="Visión general de la clínica.">
+  <div class="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <Stat label="Usuarios registrados" value={count(byRole)} icon="users" hint={`+${newUsers} en los últimos 30 días`} />
+    <Stat label="Mascotas" value={pets} icon="paw" />
+    <Stat label="Facturado cobrado" value={fmtMoney(paid._sum.amount ?? 0)} icon="receipt" />
+    <Stat label="Por cobrar" value={fmtMoney(pending._sum.amount ?? 0)} icon="clock" hint={`${pending._count} factura(s)`} />
+  </div>
+
+  <div class="mt-4 grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
+    <Stat label={ROLE_LABEL.PROPIETARIO + "s"} value={roleCount("PROPIETARIO")} icon="user" />
+    <Stat label={ROLE_LABEL.VETERINARIO + "s"} value={roleCount("VETERINARIO")} icon="stethoscope" />
+    <Stat label="Casos abiertos" value={statusCount(casesByStatus, "ABIERTO") + statusCount(casesByStatus, "EN_ATENCION")} icon="folder" hint={`${statusCount(casesByStatus, "ABIERTO")} sin atender`} />
+    <Stat label="Mensajes web sin leer" value={unread} icon="mail" />
+  </div>
+
+  <div class="mt-6 grid gap-6 lg:grid-cols-2">
+    <MonthlyBars title="Ingresos cobrados por mes (USD)" data={months} />
+    <section class="card">
+      <h2 class="font-bold">Citas por servicio</h2>
+      <ul class="mt-5 space-y-3">
+        {services.map((s) => (
+          <li>
+            <div class="flex justify-between text-sm"><span>{s.name}</span><span class="font-semibold">{s.n}</span></div>
+            <div class="mt-1 h-2 rounded-full bg-surface"><div class="h-2 rounded-full bg-brand-500" style={`width:${(s.n / maxSvc) * 100}%`}></div></div>
+          </li>
+        ))}
+      </ul>
+    </section>
+  </div>
+
+  <div class="mt-6 grid gap-6 lg:grid-cols-3">
+    <section class="card">
+      <h2 class="font-bold">Citas por estado</h2>
+      <dl class="mt-4 space-y-2 text-sm">
+        {["PENDIENTE", "CONFIRMADA", "COMPLETADA", "CANCELADA"].map((s) => <div class="flex justify-between"><dt class="text-ink-soft">{s[0] + s.slice(1).toLowerCase()}</dt><dd class="font-semibold">{statusCount(apptByStatus, s)}</dd></div>)}
+      </dl>
+    </section>
+    <section class="card">
+      <h2 class="font-bold">Cobrado por veterinario</h2>
+      {vetRows.length ? <dl class="mt-4 space-y-2 text-sm">{vetRows.map((v) => <div class="flex justify-between"><dt>{v.name}</dt><dd class="font-semibold">{fmtMoney(v.total)}</dd></div>)}</dl> : <p class="mt-4 text-sm text-ink-soft">Sin pagos aún.</p>}
+    </section>
+    <section class="card">
+      <h2 class="font-bold">Últimos registros</h2>
+      <ul class="mt-4 space-y-2 text-sm">
+        {latestUsers.map((u) => <li class="flex justify-between gap-2"><span class="truncate">{u.name} <span class="text-xs text-ink-soft">· {ROLE_LABEL[u.role as Role]}</span></span><span class="shrink-0 text-ink-soft">{fmtDate(u.createdAt)}</span></li>)}
+      </ul>
+      <a href="/panel/admin/usuarios" class="mt-4 inline-block text-sm font-semibold text-brand-700">Gestionar usuarios →</a>
+    </section>
+  </div>
+</Panel>

@@ -1,0 +1,19 @@
+---
+// Gráfico de barras simple (ingresos cobrados por mes). Una sola serie, etiquetas directas.
+import { fmtMoney } from "../../lib/format";
+interface Props { data: { label: string; value: number }[]; title: string }
+const { data, title } = Astro.props;
+const max = Math.max(1, ...data.map((d) => d.value));
+---
+<figure class="card">
+  <figcaption class="font-bold">{title}</figcaption>
+  <div class="mt-6 flex h-48 items-end gap-3" role="img" aria-label={`${title}: ${data.map((d) => `${d.label} ${fmtMoney(d.value)}`).join(", ")}`}>
+    {data.map((d) => (
+      <div class="flex h-full flex-1 flex-col items-center justify-end gap-1.5">
+        <span class="text-[11px] font-medium text-ink-soft">{d.value ? fmtMoney(d.value).replace(/,00$/, "") : ""}</span>
+        <div class="w-full max-w-12 rounded-t-md bg-brand-500" style={`height:${Math.max(2, (d.value / max) * 100)}%`}></div>
+        <span class="text-xs text-ink-soft">{d.label}</span>
+      </div>
+    ))}
+  </div>
+</figure>

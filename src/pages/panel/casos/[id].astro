@@ -1,0 +1,203 @@
+---
+import Panel from "../../../layouts/Panel.astro";
+import Alert from "../../../components/Alert.astro";
+import Badge from "../../../components/panel/Badge.astro";
+import Icon from "../../../components/Icon.astro";
+import { db } from "../../../lib/db";
+import { str } from "../../../lib/forms";
+import { fmtDateTime, fmtDate, ageFrom } from "../../../lib/format";
+import { whatsappTo } from "../../../lib/site";
+
+const user = Astro.locals.user!;
+const id = Astro.params.id!;
+const load = () =>
+  db.case.findUnique({
+    where: { id },
+    include: {
+      pet: { include: { vaccines: { orderBy: { appliedAt: "desc" } } } },
+      owner: { select: { id: true, name: true, phone: true, email: true } },
+      vet: { select: { id: true, name: true, specialty: true } },
+      messages: { include: { author: { select: { id: true, name: true, role: true } } }, orderBy: { createdAt: "asc" } },
+    },
+  });
+let c = await load();
+
+const isOwner = c?.ownerId === user.id;
+const isVet = user.role === "VETERINARIO";
+const isAdmin = user.role === "ADMIN";
+if (!c || !(isOwner || isVet || isAdmin)) return Astro.redirect("/panel");
+
+const isAssigned = c.vetId === user.id;
+const canWrite = isOwner || isAssigned || isAdmin;
+const canManage = isAssigned || isAdmin;
+let error: string | null = null;
+
+if (Astro.request.method === "POST") {
+  const fd = await Astro.request.formData();
+  const action = str(fd, "action", 20);
+  const back = `/panel/casos/${id}`;
+  if (action === "message" && canWrite) {
+    const body = str(fd, "body", 3000);
+    if (!body) error = "Escribe un mensaje.";
+    else if (c.status === "CERRADO") error = "El caso está cerrado.";
+    else {
+      await db.$transaction([
+        db.message.create({ data: { caseId: id, authorId: user.id, body } }),
+        db.case.update({ where: { id }, data: { updatedAt: new Date() } }),
+      ]);
+      return Astro.redirect(back + "#fin");
+    }
+  } else if (action === "take" && (isVet || isAdmin) && !c.vetId) {
+    // Solo se asigna si sigue libre (evita que dos veterinarios lo tomen a la vez).
+    const r = await db.case.updateMany({ where: { id, vetId: null }, data: { vetId: user.id, status: "EN_ATENCION" } });
+    if (r.count) await db.message.create({ data: { caseId: id, authorId: user.id, body: `Hola, soy ${user.name} y voy a atender este caso.` } });
+    return Astro.redirect(back);
+  } else if (action === "status" && (canManage || isOwner)) {
+    const status = str(fd, "status", 20);
+    const allowed = canManage ? ["ABIERTO", "EN_ATENCION", "CERRADO"] : ["CERRADO"];
+    if (allowed.includes(status)) await db.case.update({ where: { id }, data: { status } });
+    return Astro.redirect(back);
+  } else if (action === "release" && canManage) {
+    await db.case.update({ where: { id }, data: { vetId: null, status: "ABIERTO" } });
+    return Astro.redirect(isAdmin ? back : "/panel/veterinario");
+  } else if (action === "vaccine" && canManage) {
+    const name = str(fd, "name", 80);
+    const applied = str(fd, "appliedAt", 10);
+    const next = str(fd, "nextDue", 10);
+    if (!name || !/^\d{4}-\d{2}-\d{2}$/.test(applied)) error = "Indica la vacuna y la fecha de aplicación.";
+    else {
+      await db.vaccine.create({ data: { petId: c.petId, name, appliedAt: new Date(`${applied}T12:00:00Z`), nextDue: /^\d{4}-\d{2}-\d{2}$/.test(next) ? new Date(`${next}T12:00:00Z`) : null } });
+      return Astro.redirect(back);
+    }
+  } else error = "No tienes permiso para esta acción.";
+  c = (await load())!;
+}
+
+const p = c.pet;
+---
+<Panel title={c.title} subtitle={`Caso de ${p.name} · abierto el ${fmtDateTime(c.createdAt)}`}>
+  <div slot="actions" class="flex flex-wrap gap-2">
+    <Badge value={c.urgency} /> <Badge value={c.status} />
+  </div>
+  <Alert message={error} />
+  {Astro.url.searchParams.has("nuevo") && <Alert type="ok" message="Caso creado. Un veterinario lo tomará pronto y te escribirá aquí." />}
+
+  <div class="grid gap-6 lg:grid-cols-[1fr_320px]">
+    <section class="card flex min-h-[520px] flex-col p-0">
+      <div class="border-b border-line p-5">
+        <p class="text-xs font-semibold uppercase tracking-wide text-ink-soft">Descripción del propietario</p>
+        <p class="mt-2 whitespace-pre-line text-sm">{c.description}</p>
+      </div>
+      <ol id="msg-list" class="flex-1 space-y-3 overflow-y-auto bg-surface p-5">
+        {c.messages.length === 0 && <li class="text-center text-sm text-ink-soft">Aún no hay mensajes.</li>}
+        {c.messages.map((m) => {
+          const mine = m.authorId === user.id;
+          return (
+            <li class={`flex ${mine ? "justify-end" : ""}`}>
+              <div class={`max-w-[80%] rounded-2xl px-4 py-2.5 text-sm ${mine ? "rounded-br-md bg-brand-600 text-white" : "rounded-bl-md border border-line bg-white"}`}>
+                <p class={`text-xs font-semibold ${mine ? "text-white/80" : "text-brand-700"}`}>{m.author.role === "PROPIETARIO" ? m.author.name : `Dr(a). ${m.author.name}`}</p>
+                <p class="mt-0.5 whitespace-pre-line">{m.body}</p>
+                <p class={`mt-1 text-[11px] ${mine ? "text-white/60" : "text-ink-soft"}`}>{fmtDateTime(m.createdAt)}</p>
+              </div>
+            </li>
+          );
+        })}
+        <li id="fin"></li>
+      </ol>
+      {canWrite && c.status !== "CERRADO" ? (
+        <form method="post" class="flex items-end gap-2 border-t border-line p-4">
+          <input type="hidden" name="action" value="message" />
+          <label for="body" class="sr-only">Mensaje</label>
+          <textarea id="body" name="body" rows="2" required maxlength="3000" class="input resize-none" placeholder="Escribe tu mensaje…"></textarea>
+          <button class="btn-brand"><Icon name="send" class="size-4" /> Enviar</button>
+        </form>
+      ) : (
+        <p class="border-t border-line p-4 text-center text-sm text-ink-soft">
+          {c.status === "CERRADO" ? "Este caso está cerrado." : "Toma el caso para escribirle al propietario."}
+        </p>
+      )}
+    </section>
+
+    <aside class="space-y-4">
+      <div class="card">
+        <h2 class="flex items-center gap-2 font-bold"><Icon name="paw" class="size-5 text-brand-600" /> {p.name}</h2>
+        <dl class="mt-3 grid grid-cols-2 gap-y-2 text-sm">
+          <dt class="text-ink-soft">Especie</dt><dd>{p.species}</dd>
+          <dt class="text-ink-soft">Raza</dt><dd>{p.breed ?? "—"}</dd>
+          <dt class="text-ink-soft">Sexo</dt><dd>{p.sex ?? "—"}</dd>
+          <dt class="text-ink-soft">Edad</dt><dd>{ageFrom(p.birthDate)}</dd>
+          <dt class="text-ink-soft">Peso</dt><dd>{p.weightKg ? `${p.weightKg} kg` : "—"}</dd>
+          <dt class="text-ink-soft">Esterilizado</dt><dd>{p.sterilized ? "Sí" : "No"}</dd>
+        </dl>
+        {p.notes && <p class="mt-3 rounded-lg bg-amber-50 p-2.5 text-xs text-amber-900">{p.notes}</p>}
+      </div>
+
+      <div class="card text-sm">
+        <h2 class="font-bold">{isOwner ? "Veterinario" : "Propietario"}</h2>
+        {isOwner ? (
+          <p class="mt-2">{c.vet ? <>Dr(a). {c.vet.name}{c.vet.specialty && <span class="block text-ink-soft">{c.vet.specialty}</span>}</> : "Esperando que un veterinario tome tu caso."}</p>
+        ) : (
+          <div class="mt-2 space-y-1">
+            <p>{c.owner.name}</p>
+            <p class="text-ink-soft">{c.owner.email}</p>
+            {c.owner.phone && canManage && <a class="inline-flex items-center gap-1 font-semibold text-brand-700" target="_blank" rel="noopener" href={whatsappTo(c.owner.phone, `Hola ${c.owner.name}, le escribe ${user.name} de CIRUVETS sobre ${p.name}.`)}><Icon name="phone" class="size-4" /> WhatsApp {c.owner.phone}</a>}
+            {!isOwner && c.vet && <p class="pt-2 text-ink-soft">Atiende: Dr(a). {c.vet.name}</p>}
+          </div>
+        )}
+      </div>
+
+      {(isVet || isAdmin) && !c.vetId && (
+        <form method="post"><input type="hidden" name="action" value="take" /><button class="btn-primary w-full">Tomar este caso</button></form>
+      )}
+
+      {(canManage || isOwner) && c.status !== "CERRADO" && (
+        <form method="post" class="card space-y-3">
+          <input type="hidden" name="action" value="status" />
+          {canManage ? (
+            <>
+              <label class="label" for="status">Estado del caso</label>
+              <select class="input" id="status" name="status">{["ABIERTO", "EN_ATENCION", "CERRADO"].map((s) => <option value={s} selected={c.status === s}>{s === "EN_ATENCION" ? "En atención" : s[0] + s.slice(1).toLowerCase()}</option>)}</select>
+              <button class="btn-ghost w-full">Actualizar estado</button>
+            </>
+          ) : (
+            <><input type="hidden" name="status" value="CERRADO" /><button class="btn-ghost w-full" onclick="return confirm('¿Cerrar el caso?')">Marcar como resuelto</button></>
+          )}
+        </form>
+      )}
+
+      {canManage && (
+        <>
+          <a href={`/panel/veterinario/facturacion?caso=${c.id}`} class="btn-ghost w-full"><Icon name="receipt" class="size-4" /> Facturar este caso</a>
+          <form method="post" class="card space-y-3">
+            <h3 class="font-bold">Registrar vacuna</h3>
+            <input type="hidden" name="action" value="vaccine" />
+            <input class="input" name="name" placeholder="Ej.: Antirrábica" required maxlength="80" aria-label="Vacuna" />
+            <div class="grid grid-cols-2 gap-2">
+              <div><label class="text-xs text-ink-soft" for="appliedAt">Aplicada</label><input class="input" id="appliedAt" name="appliedAt" type="date" required /></div>
+              <div><label class="text-xs text-ink-soft" for="nextDue">Próxima</label><input class="input" id="nextDue" name="nextDue" type="date" /></div>
+            </div>
+            <button class="btn-ghost w-full">Guardar vacuna</button>
+            {p.vaccines.length > 0 && <ul class="space-y-1 border-t border-line pt-3 text-xs text-ink-soft">{p.vaccines.map((v) => <li>{v.name} · {fmtDate(v.appliedAt)}</li>)}</ul>}
+          </form>
+          {isAssigned && <form method="post"><input type="hidden" name="action" value="release" /><button class="w-full text-xs text-ink-soft hover:text-red-600">Liberar caso</button></form>}
+        </>
+      )}
+    </aside>
+  </div>
+</Panel>
+
+<script>
+  // Desplaza al último mensaje y consulta nuevos mensajes cada 15 s.
+  const list = document.getElementById("msg-list");
+  list?.scrollTo({ top: list.scrollHeight });
+  setInterval(async () => {
+    if (document.hidden || !list) return;
+    const html = await fetch(location.pathname).then((r) => (r.ok ? r.text() : "")).catch(() => "");
+    const fresh = new DOMParser().parseFromString(html, "text/html").getElementById("msg-list");
+    if (fresh && fresh.innerHTML !== list.innerHTML) {
+      const atBottom = list.scrollHeight - list.scrollTop - list.clientHeight < 60;
+      list.innerHTML = fresh.innerHTML;
+      if (atBottom) list.scrollTo({ top: list.scrollHeight });
+    }
+  }, 15000);
+</script>

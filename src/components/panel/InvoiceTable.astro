@@ -1,0 +1,37 @@
+---
+import Badge from "./Badge.astro";
+import Empty from "./Empty.astro";
+import { fmtDate, fmtMoney } from "../../lib/format";
+interface Props {
+  invoices: { id: string; number: number; createdAt: Date; concept: string; amount: number; status: string; caseId: string | null; owner: { name: string }; vet: { name: string } }[];
+  showVet?: boolean;
+}
+const { invoices, showVet = false } = Astro.props;
+---
+{invoices.length === 0 ? <Empty icon="receipt" title="Sin facturas" /> : (
+  <div class="card overflow-x-auto p-0">
+    <table class="tbl">
+      <thead><tr><th>N.º</th><th>Fecha</th><th>Propietario</th>{showVet && <th>Veterinario</th>}<th>Concepto</th><th class="text-right">Monto</th><th>Estado</th><th></th></tr></thead>
+      <tbody>{invoices.map((i) => (
+        <tr>
+          <td class="font-medium">#{i.number}</td>
+          <td class="whitespace-nowrap">{fmtDate(i.createdAt)}</td>
+          <td>{i.owner.name}</td>
+          {showVet && <td>{i.vet.name}</td>}
+          <td>{i.caseId ? <a class="hover:underline" href={`/panel/casos/${i.caseId}`}>{i.concept}</a> : i.concept}</td>
+          <td class="text-right font-medium">{fmtMoney(i.amount)}</td>
+          <td><Badge value={i.status} /></td>
+          <td class="whitespace-nowrap text-right">
+            {i.status !== "ANULADA" && (
+              <form method="post" class="inline-flex gap-1.5">
+                <input type="hidden" name="id" value={i.id} />
+                {i.status === "PENDIENTE" && <button name="action" value="pay" class="btn-ghost btn-sm">Marcar pagada</button>}
+                <button name="action" value="void" class="btn-sm text-red-600 hover:underline" onclick="return confirm('¿Anular la factura?')">Anular</button>
+              </form>
+            )}
+          </td>
+        </tr>
+      ))}</tbody>
+    </table>
+  </div>
+)}

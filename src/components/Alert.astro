@@ -1,0 +1,7 @@
+---
+interface Props { type?: "error" | "ok"; message?: string | null }
+const { type = "error", message } = Astro.props;
+---
+{message && (
+  <p role={type === "error" ? "alert" : "status"} class={`mb-4 rounded-xl px-4 py-3 text-sm ${type === "error" ? "bg-red-50 text-red-700 ring-1 ring-red-200" : "bg-emerald-50 text-emerald-800 ring-1 ring-emerald-200"}`}>{message}</p>
+)}

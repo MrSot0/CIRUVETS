@@ -1,0 +1,40 @@
+---
+import Logo from "./Logo.astro";
+import { SITE, SERVICES, ZONES, whatsappLink } from "../lib/site";
+const year = new Date().getFullYear();
+---
+<footer class="bg-ink text-white/75">
+  <div class="container-x grid gap-10 py-14 md:grid-cols-4">
+    <div class="md:col-span-1">
+      <Logo light />
+      <p class="mt-4 text-sm leading-relaxed">{SITE.description}</p>
+    </div>
+    <div>
+      <h2 class="mb-3 text-sm font-semibold text-white">Servicios</h2>
+      <ul class="space-y-2 text-sm">
+        {SERVICES.map((s) => <li><a class="hover:text-white" href={`/servicios/${s.slug}`}>{s.name}</a></li>)}
+      </ul>
+    </div>
+    <div>
+      <h2 class="mb-3 text-sm font-semibold text-white">Zonas</h2>
+      <ul class="space-y-2 text-sm">
+        {ZONES.map((z) => <li><a class="hover:text-white" href={`/zonas/${z.slug}`}>Veterinaria en {z.name}</a></li>)}
+      </ul>
+    </div>
+    <div>
+      <h2 class="mb-3 text-sm font-semibold text-white">Contacto</h2>
+      <ul class="space-y-2 text-sm">
+        <li><a class="hover:text-white" href={whatsappLink()} rel="noopener" target="_blank">WhatsApp {SITE.phone}</a></li>
+        <li><a class="hover:text-white" href={`mailto:${SITE.email}`}>{SITE.email}</a></li>
+        <li>{SITE.address.street}, {SITE.address.city}, {SITE.address.region}</li>
+        {SITE.hours.map((h) => <li>{h.days}: {h.time}</li>)}
+      </ul>
+    </div>
+  </div>
+  <div class="border-t border-white/10">
+    <div class="container-x flex flex-col gap-2 py-5 text-xs sm:flex-row sm:justify-between">
+      <p>© {year} {SITE.name}. Maracaibo, Zulia, Venezuela.</p>
+      <p><a href="/llms.txt" class="hover:text-white">llms.txt</a> · <a href="/sitemap-index.xml" class="hover:text-white">Sitemap</a></p>
+    </div>
+  </div>
+</footer>

@@ -1,0 +1,21 @@
+---
+import Base from "./Base.astro";
+import Header from "../components/Header.astro";
+import Footer from "../components/Footer.astro";
+import ChatWidget from "../components/ChatWidget.astro";
+import Icon from "../components/Icon.astro";
+import { whatsappLink } from "../lib/site";
+type Props = import("astro/types").ComponentProps<typeof Base>;
+const props = Astro.props as Props;
+---
+<Base {...props}>
+  <slot name="head" slot="head" />
+  <a href="#main" class="sr-only focus:not-sr-only focus:fixed focus:left-3 focus:top-3 focus:z-50 focus:rounded-lg focus:bg-white focus:px-3 focus:py-2">Saltar al contenido</a>
+  <Header />
+  <main id="main"><slot /></main>
+  <Footer />
+  <a href={whatsappLink()} target="_blank" rel="noopener" class="fixed bottom-5 left-5 z-40 grid size-12 place-items-center rounded-full bg-[#25D366] text-white shadow-lg shadow-black/20 hover:scale-105 transition" aria-label="Escríbenos por WhatsApp">
+    <Icon name="phone" class="size-5" />
+  </a>
+  <ChatWidget />
+</Base>

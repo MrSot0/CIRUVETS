@@ -1,0 +1,47 @@
+---
+import Logo from "./Logo.astro";
+import Icon from "./Icon.astro";
+import { ROLE_HOME } from "../lib/auth";
+const user = Astro.locals.user;
+const links = [
+  { href: "/#servicios", label: "Servicios" },
+  { href: "/#nosotros", label: "Nosotros" },
+  { href: "/#faq", label: "Preguntas" },
+  { href: "/#contacto", label: "Contacto" },
+];
+---
+<header class="sticky top-0 z-40 border-b border-line/70 bg-white/85 backdrop-blur">
+  <div class="container-x flex h-16 items-center justify-between gap-4">
+    <Logo />
+    <nav class="hidden items-center gap-7 text-sm font-medium text-ink-soft md:flex" aria-label="Principal">
+      {links.map((l) => <a href={l.href} class="hover:text-brand-700">{l.label}</a>)}
+    </nav>
+    <div class="hidden items-center gap-2 md:flex">
+      {user ? (
+        <a href={ROLE_HOME[user.role]} class="btn-ghost"><Icon name="user" class="size-4" /> Mi panel</a>
+      ) : (
+        <a href="/login" class="btn-ghost">Ingresar</a>
+      )}
+      <a href="/agendar" class="btn-primary"><Icon name="calendar" class="size-4" /> Agendar cita</a>
+    </div>
+    <button id="menu-btn" class="grid size-10 place-items-center rounded-full border border-line md:hidden" aria-label="Abrir menú" aria-expanded="false" aria-controls="mobile-menu">
+      <Icon name="menu" />
+    </button>
+  </div>
+  <div id="mobile-menu" class="hidden border-t border-line bg-white md:hidden">
+    <nav class="container-x flex flex-col gap-1 py-4" aria-label="Móvil">
+      {links.map((l) => <a href={l.href} class="rounded-lg px-2 py-2.5 font-medium hover:bg-surface">{l.label}</a>)}
+      <a href={user ? ROLE_HOME[user.role] : "/login"} class="rounded-lg px-2 py-2.5 font-medium hover:bg-surface">{user ? "Mi panel" : "Ingresar"}</a>
+      <a href="/agendar" class="btn-primary mt-2">Agendar cita</a>
+    </nav>
+  </div>
+</header>
+<script>
+  const btn = document.getElementById("menu-btn");
+  const menu = document.getElementById("mobile-menu");
+  btn?.addEventListener("click", () => {
+    const open = menu?.classList.toggle("hidden") === false;
+    btn.setAttribute("aria-expanded", String(open));
+  });
+  menu?.querySelectorAll("a").forEach((a) => a.addEventListener("click", () => menu.classList.add("hidden")));
+</script>

@@ -1,0 +1,11 @@
+---
+import Icon from "../Icon.astro";
+interface Props { icon?: string; title: string; text?: string }
+const { icon = "paw", title, text } = Astro.props;
+---
+<div class="rounded-2xl border border-dashed border-line bg-white px-6 py-12 text-center">
+  <span class="mx-auto grid size-12 place-items-center rounded-full bg-surface text-ink-soft"><Icon name={icon} class="size-6" /></span>
+  <p class="mt-4 font-semibold">{title}</p>
+  {text && <p class="mx-auto mt-1 max-w-sm text-sm text-ink-soft">{text}</p>}
+  <slot />
+</div>

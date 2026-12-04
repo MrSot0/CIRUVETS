@@ -1,0 +1,23 @@
+---
+import Panel from "../../../layouts/Panel.astro";
+import Badge from "../../../components/panel/Badge.astro";
+import Empty from "../../../components/panel/Empty.astro";
+import { db } from "../../../lib/db";
+import { fmtDate, fmtMoney } from "../../../lib/format";
+
+const user = Astro.locals.user!;
+const invoices = await db.invoice.findMany({ where: { ownerId: user.id, status: { not: "ANULADA" } }, include: { vet: { select: { name: true } } }, orderBy: { createdAt: "desc" } });
+const pending = invoices.filter((i) => i.status === "PENDIENTE").reduce((s, i) => s + i.amount, 0);
+---
+<Panel title="Facturas" subtitle={pending ? `Saldo pendiente: ${fmtMoney(pending)}` : "Estás al día."}>
+  {invoices.length === 0 ? <Empty icon="receipt" title="No tienes facturas" /> : (
+    <div class="card overflow-x-auto p-0">
+      <table class="tbl">
+        <thead><tr><th>N.º</th><th>Fecha</th><th>Concepto</th><th>Veterinario</th><th class="text-right">Monto</th><th>Estado</th></tr></thead>
+        <tbody>{invoices.map((i) => (
+          <tr><td>#{i.number}</td><td>{fmtDate(i.createdAt)}</td><td>{i.concept}</td><td>{i.vet.name}</td><td class="text-right font-medium">{fmtMoney(i.amount)}</td><td><Badge value={i.status} /></td></tr>
+        ))}</tbody>
+      </table>
+    </div>
+  )}
+</Panel>

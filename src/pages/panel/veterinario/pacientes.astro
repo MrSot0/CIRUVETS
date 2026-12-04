@@ -1,0 +1,41 @@
+---
+import Panel from "../../../layouts/Panel.astro";
+import Empty from "../../../components/panel/Empty.astro";
+import { db } from "../../../lib/db";
+import { ageFrom, fmtDate } from "../../../lib/format";
+
+const q = (Astro.url.searchParams.get("q") ?? "").trim().slice(0, 60);
+const pets = await db.pet.findMany({
+  where: q ? { OR: [{ name: { contains: q, mode: "insensitive" } }, { owner: { name: { contains: q, mode: "insensitive" } } }, { owner: { email: { contains: q, mode: "insensitive" } } }] } : {},
+  include: {
+    owner: { select: { name: true, phone: true, email: true } },
+    cases: { orderBy: { updatedAt: "desc" }, take: 1, select: { id: true, title: true } },
+    appointments: { orderBy: { date: "desc" }, take: 1, select: { date: true } },
+  },
+  orderBy: { createdAt: "desc" },
+  take: 60,
+});
+---
+<Panel title="Pacientes" subtitle="Busca mascotas por nombre o por su propietario.">
+  <form class="mb-5 flex gap-2" role="search">
+    <label for="q" class="sr-only">Buscar</label>
+    <input class="input max-w-md" id="q" name="q" value={q} placeholder="Nombre de la mascota, propietario o correo" />
+    <button class="btn-brand">Buscar</button>
+  </form>
+  {pets.length === 0 ? <Empty title="Sin resultados" /> : (
+    <div class="card overflow-x-auto p-0">
+      <table class="tbl">
+        <thead><tr><th>Paciente</th><th>Datos</th><th>Propietario</th><th>Última cita</th><th>Último caso</th></tr></thead>
+        <tbody>{pets.map((p) => (
+          <tr>
+            <td class="font-semibold">{p.name}</td>
+            <td class="text-ink-soft">{[p.species, p.breed, p.sex, ageFrom(p.birthDate), p.weightKg && `${p.weightKg} kg`].filter(Boolean).join(" · ")}</td>
+            <td>{p.owner.name}<span class="block text-xs text-ink-soft">{p.owner.phone ?? p.owner.email}</span></td>
+            <td>{fmtDate(p.appointments[0]?.date)}</td>
+            <td>{p.cases[0] ? <a class="text-brand-700 hover:underline" href={`/panel/casos/${p.cases[0].id}`}>{p.cases[0].title}</a> : "—"}</td>
+          </tr>
+        ))}</tbody>
+      </table>
+    </div>
+  )}
+</Panel>

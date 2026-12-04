@@ -1,0 +1,144 @@
+// CIRUVETS — modelo de datos
+// Base de datos: PostgreSQL (Supabase).
+// DATABASE_URL = conexión del pooler (puerto 6543, ?pgbouncer=true)
+// DIRECT_URL   = conexión directa (puerto 5432), usada por prisma db push / migrate
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+// role: PROPIETARIO | VETERINARIO | ADMIN
+model User {
+  id           String   @id @default(cuid())
+  name         String
+  email        String   @unique
+  phone        String?
+  passwordHash String
+  role         String   @default("PROPIETARIO")
+  active       Boolean  @default(true)
+  specialty    String? // solo veterinarios
+  createdAt    DateTime @default(now())
+
+  pets            Pet[]
+  appointments    Appointment[] @relation("OwnerAppointments")
+  vetAppointments Appointment[] @relation("VetAppointments")
+  cases           Case[]        @relation("OwnerCases")
+  vetCases        Case[]        @relation("VetCases")
+  messages        Message[]
+  invoicesIssued  Invoice[]     @relation("VetInvoices")
+  invoicesOwed    Invoice[]     @relation("OwnerInvoices")
+}
+
+model Pet {
+  id         String    @id @default(cuid())
+  ownerId    String
+  owner      User      @relation(fields: [ownerId], references: [id], onDelete: Cascade)
+  name       String
+  species    String // Perro, Gato, Otro
+  breed      String?
+  sex        String? // Macho, Hembra
+  birthDate  DateTime?
+  weightKg   Float?
+  sterilized Boolean   @default(false)
+  notes      String?
+  createdAt  DateTime  @default(now())
+
+  appointments Appointment[]
+  cases        Case[]
+  vaccines     Vaccine[]
+}
+
+// status: PENDIENTE | CONFIRMADA | COMPLETADA | CANCELADA
+model Appointment {
+  id        String   @id @default(cuid())
+  ownerId   String
+  owner     User     @relation("OwnerAppointments", fields: [ownerId], references: [id], onDelete: Cascade)
+  petId     String
+  pet       Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  vetId     String?
+  vet       User?    @relation("VetAppointments", fields: [vetId], references: [id], onDelete: SetNull)
+  service   String // slug del servicio
+  date      DateTime
+  status    String   @default("PENDIENTE")
+  notes     String?
+  createdAt DateTime @default(now())
+
+  invoices Invoice[]
+
+  @@index([date])
+}
+
+// urgency: BAJA | MEDIA | ALTA ; status: ABIERTO | EN_ATENCION | CERRADO
+model Case {
+  id          String   @id @default(cuid())
+  ownerId     String
+  owner       User     @relation("OwnerCases", fields: [ownerId], references: [id], onDelete: Cascade)
+  petId       String
+  pet         Pet      @relation(fields: [petId], references: [id], onDelete: Cascade)
+  vetId       String?
+  vet         User?    @relation("VetCases", fields: [vetId], references: [id], onDelete: SetNull)
+  title       String
+  description String
+  urgency     String   @default("MEDIA")
+  status      String   @default("ABIERTO")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  messages Message[]
+  invoices Invoice[]
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  caseId    String
+  case      Case     @relation(fields: [caseId], references: [id], onDelete: Cascade)
+  authorId  String
+  author    User     @relation(fields: [authorId], references: [id], onDelete: Cascade)
+  body      String
+  createdAt DateTime @default(now())
+}
+
+// status: PENDIENTE | PAGADA | ANULADA ; amount en USD
+model Invoice {
+  id            String       @id @default(cuid())
+  number        Int          @unique
+  vetId         String
+  vet           User         @relation("VetInvoices", fields: [vetId], references: [id], onDelete: Cascade)
+  ownerId       String
+  owner         User         @relation("OwnerInvoices", fields: [ownerId], references: [id], onDelete: Cascade)
+  caseId        String?
+  case          Case?        @relation(fields: [caseId], references: [id], onDelete: SetNull)
+  appointmentId String?
+  appointment   Appointment? @relation(fields: [appointmentId], references: [id], onDelete: SetNull)
+  concept       String
+  amount        Float
+  status        String       @default("PENDIENTE")
+  createdAt     DateTime     @default(now())
+  paidAt        DateTime?
+}
+
+model Vaccine {
+  id        String    @id @default(cuid())
+  petId     String
+  pet       Pet       @relation(fields: [petId], references: [id], onDelete: Cascade)
+  name      String
+  appliedAt DateTime
+  nextDue   DateTime?
+  createdAt DateTime  @default(now())
+}
+
+model ContactMessage {
+  id        String   @id @default(cuid())
+  name      String
+  email     String?
+  phone     String?
+  message   String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+}

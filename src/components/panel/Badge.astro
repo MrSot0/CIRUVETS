@@ -1,0 +1,6 @@
+---
+import { STATUS, TONE } from "../../lib/format";
+interface Props { value: string }
+const s = STATUS[Astro.props.value] ?? { label: Astro.props.value, tone: "gray" as const };
+---
+<span class={`badge ${TONE[s.tone]}`}>{s.label}</span>

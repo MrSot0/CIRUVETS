@@ -1,0 +1,71 @@
+---
+import Panel from "../../../layouts/Panel.astro";
+import Alert from "../../../components/Alert.astro";
+import Badge from "../../../components/panel/Badge.astro";
+import Empty from "../../../components/panel/Empty.astro";
+import Icon from "../../../components/Icon.astro";
+import { db } from "../../../lib/db";
+import { str } from "../../../lib/forms";
+import { fmtDateTime } from "../../../lib/format";
+import { whatsappLink } from "../../../lib/site";
+
+const user = Astro.locals.user!;
+let error: string | null = null;
+const v = { petId: "", title: "", description: "", urgency: "MEDIA" };
+
+if (Astro.request.method === "POST") {
+  const fd = await Astro.request.formData();
+  v.petId = str(fd, "petId", 40);
+  v.title = str(fd, "title", 120);
+  v.description = str(fd, "description", 3000);
+  v.urgency = str(fd, "urgency", 10);
+  const pet = v.petId ? await db.pet.findFirst({ where: { id: v.petId, ownerId: user.id } }) : null;
+  if (!pet) error = "Selecciona una de tus mascotas.";
+  else if (v.title.length < 4 || v.description.length < 10) error = "Describe el motivo con un poco más de detalle.";
+  else if (!["BAJA", "MEDIA", "ALTA"].includes(v.urgency)) error = "Selecciona la urgencia.";
+  else {
+    const c = await db.case.create({ data: { ownerId: user.id, petId: pet.id, title: v.title, description: v.description, urgency: v.urgency } });
+    return Astro.redirect(`/panel/casos/${c.id}?nuevo=1`);
+  }
+}
+
+const [pets, cases] = await Promise.all([
+  db.pet.findMany({ where: { ownerId: user.id }, orderBy: { name: "asc" } }),
+  db.case.findMany({ where: { ownerId: user.id }, include: { pet: true, vet: { select: { name: true } }, _count: { select: { messages: true } } }, orderBy: { updatedAt: "desc" } }),
+]);
+---
+<Panel title="Casos y mensajes" subtitle="Solicita ayuda a un veterinario y conversa sobre la evolución de tu mascota.">
+  <Alert message={error} />
+  <div class="grid gap-6 lg:grid-cols-[1fr_380px]">
+    <section class="space-y-3">
+      {cases.length === 0 && <Empty icon="chat" title="No tienes casos" text="Abre un caso para consultar a un veterinario sobre síntomas, controles o posoperatorios." />}
+      {cases.map((c) => (
+        <a href={`/panel/casos/${c.id}`} class="card flex flex-wrap items-center justify-between gap-3 hover:border-brand-300">
+          <div>
+            <p class="font-semibold">{c.title}</p>
+            <p class="text-sm text-ink-soft">{c.pet.name} · {c.vet ? `Dr(a). ${c.vet.name}` : "Esperando veterinario"} · {c._count.messages} mensajes · {fmtDateTime(c.updatedAt)}</p>
+          </div>
+          <div class="flex gap-2"><Badge value={c.urgency} /><Badge value={c.status} /></div>
+        </a>
+      ))}
+    </section>
+
+    <form method="post" class="card h-fit space-y-4 lg:sticky lg:top-6">
+      <h2 class="font-bold">Solicitar ayuda</h2>
+      <p class="flex gap-2 rounded-xl bg-red-50 p-3 text-xs text-red-700"><Icon name="alert" class="size-4 shrink-0" /> <span>Si es una emergencia (no respira, sangra, no orina, convulsiona) escríbenos ya por <a class="font-semibold underline" href={whatsappLink("URGENCIA: ")} target="_blank" rel="noopener">WhatsApp</a>.</span></p>
+      {pets.length === 0 ? (
+        <p class="text-sm text-ink-soft">Primero <a href="/panel/propietario/mascotas" class="font-semibold text-brand-700 underline">registra a tu mascota</a>.</p>
+      ) : (
+        <>
+          <div><label class="label" for="petId">Mascota</label>
+            <select class="input" id="petId" name="petId" required>{pets.map((p) => <option value={p.id} selected={v.petId === p.id}>{p.name}</option>)}</select></div>
+          <div><label class="label" for="title">Motivo</label><input class="input" id="title" name="title" required maxlength="120" placeholder="Ej.: Cojea de la pata trasera" value={v.title} /></div>
+          <div><label class="label" for="description">Descripción</label><textarea class="input" id="description" name="description" rows="5" required maxlength="3000" placeholder="¿Desde cuándo? ¿Come y bebe normal? ¿Tomó algún medicamento?">{v.description}</textarea></div>
+          <div><label class="label" for="urgency">Urgencia</label>
+            <select class="input" id="urgency" name="urgency">{[["BAJA", "Baja — control o consulta"], ["MEDIA", "Media — síntomas leves"], ["ALTA", "Alta — empeora rápido"]].map(([k, l]) => <option value={k} selected={v.urgency === k}>{l}</option>)}</select></div>
+          <button class="btn-primary w-full">Abrir caso</button>
+        </>
+      )}
+    </form>
+  </div>
+</Panel>

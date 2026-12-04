@@ -1,0 +1,27 @@
+---
+import Base from "./Base.astro";
+import Logo from "../components/Logo.astro";
+interface Props { title: string; subtitle?: string }
+const { title, subtitle } = Astro.props;
+---
+<Base title={title} noindex>
+  <div class="grid min-h-dvh lg:grid-cols-2">
+    <div class="relative hidden overflow-hidden bg-ink p-12 text-white lg:flex lg:flex-col lg:justify-between">
+      <div class="absolute inset-0 opacity-60" style="background: radial-gradient(60% 60% at 80% 20%, rgb(18 150 138 / .5), transparent 60%), radial-gradient(50% 50% at 10% 90%, rgb(242 107 58 / .25), transparent 60%)"></div>
+      <div class="relative"><Logo light /></div>
+      <div class="relative">
+        <p class="font-display text-4xl font-extrabold leading-tight">Tu mascota, sus citas y su historial en un solo lugar.</p>
+        <p class="mt-4 max-w-md text-white/70">Agenda, registra a tus mascotas y habla con tu veterinario desde tu panel.</p>
+      </div>
+      <p class="relative text-sm text-white/50">Maracaibo · San Francisco · Zulia</p>
+    </div>
+    <div class="flex flex-col items-center justify-center px-5 py-12">
+      <div class="mb-8 lg:hidden"><Logo /></div>
+      <div class="w-full max-w-sm">
+        <h1 class="text-3xl font-extrabold">{title}</h1>
+        {subtitle && <p class="mt-2 text-ink-soft">{subtitle}</p>}
+        <div class="mt-8"><slot /></div>
+      </div>
+    </div>
+  </div>
+</Base>

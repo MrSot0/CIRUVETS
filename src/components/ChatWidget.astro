@@ -1,0 +1,136 @@
+---
+import Icon from "./Icon.astro";
+---
+<div id="chat-root" class="fixed bottom-5 right-5 z-50">
+  <button id="chat-open" class="flex items-center gap-2 rounded-full bg-ink px-4 py-3 text-sm font-semibold text-white shadow-xl shadow-ink/30 hover:bg-brand-900" aria-controls="chat-panel" aria-expanded="false">
+    <Icon name="sparkle" class="size-5 text-brand-300" /> <span>Asistente</span>
+  </button>
+
+  <section id="chat-panel" class="hidden fixed inset-x-3 bottom-3 top-16 flex-col overflow-hidden rounded-2xl border border-line bg-white shadow-2xl sm:inset-auto sm:bottom-5 sm:right-5 sm:h-[560px] sm:w-[380px]" aria-label="Asistente virtual de CIRUVETS">
+    <header class="flex items-center justify-between bg-ink px-4 py-3 text-white">
+      <div class="flex items-center gap-2.5">
+        <span class="grid size-8 place-items-center rounded-full bg-brand-600"><Icon name="paw" class="size-4" /></span>
+        <div>
+          <p class="text-sm font-semibold leading-tight">Asistente CIRUVETS</p>
+          <p class="text-[11px] text-white/60">Orientación general · no sustituye la consulta</p>
+        </div>
+      </div>
+      <button id="chat-close" class="grid size-8 place-items-center rounded-full hover:bg-white/10" aria-label="Cerrar asistente"><Icon name="x" class="size-4" /></button>
+    </header>
+
+    <div id="chat-log" class="flex-1 space-y-3 overflow-y-auto bg-surface p-4 text-sm" aria-live="polite"></div>
+
+    <div id="chat-suggest" class="flex flex-wrap gap-1.5 border-t border-line bg-white px-3 pt-3">
+      <button class="chip" data-q="¿Cuánto cuesta esterilizar a mi perra?">Esterilización</button>
+      <button class="chip" data-q="Mi perro cojea desde ayer, ¿qué hago?">Mi perro cojea</button>
+      <button class="chip" data-q="Quiero viajar al exterior con mi gato, ¿qué necesito?">Viajar con mi mascota</button>
+      <button class="chip" data-q="¿Cómo agendo una cita?">Agendar cita</button>
+    </div>
+    <form id="chat-form" class="flex items-end gap-2 bg-white p-3">
+      <label for="chat-input" class="sr-only">Escribe tu mensaje</label>
+      <textarea id="chat-input" rows="1" maxlength="1000" placeholder="Escribe tu pregunta…" class="input max-h-28 resize-none"></textarea>
+      <button class="grid size-10 shrink-0 place-items-center rounded-full bg-accent text-white hover:bg-accent-600 disabled:opacity-50" aria-label="Enviar"><Icon name="send" class="size-4" /></button>
+    </form>
+  </section>
+</div>
+
+<style>
+  @reference "../styles/global.css";
+  .chip { @apply rounded-full border border-line px-3 py-1 text-xs text-ink-soft hover:border-brand-500 hover:text-brand-700 cursor-pointer; }
+  #chat-panel:not(.hidden) { display: flex; }
+</style>
+
+<script>
+  type Msg = { role: "user" | "assistant"; content: string };
+  const KEY = "ciruvets-chat";
+  const panel = document.getElementById("chat-panel")!;
+  const openBtn = document.getElementById("chat-open")!;
+  const log = document.getElementById("chat-log")!;
+  const form = document.getElementById("chat-form") as HTMLFormElement;
+  const input = document.getElementById("chat-input") as HTMLTextAreaElement;
+  const suggest = document.getElementById("chat-suggest")!;
+  let history: Msg[] = JSON.parse(sessionStorage.getItem(KEY) || "[]");
+  let busy = false;
+
+  const GREETING = "¡Hola! Soy el asistente de CIRUVETS 🐾. Puedo orientarte sobre nuestros servicios, cuidados antes y después de una cirugía y cómo agendar. ¿En qué te ayudo?";
+
+  // Escapa HTML y convierte **negritas**, enlaces [texto](/ruta) internos/WhatsApp y saltos de línea.
+  function render(text: string) {
+    const esc = text.replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);
+    return esc
+      .replace(/\*\*(.+?)\*\*/g, "<strong>$1</strong>")
+      .replace(/\[([^\]]+)\]\((\/[^\s)]*|https:\/\/wa\.me\/[^\s)]*)\)/g, '<a class="font-medium text-brand-700 underline" href="$2">$1</a>')
+      .replace(/\n/g, "<br>");
+  }
+
+  function bubble(role: Msg["role"], text: string) {
+    const el = document.createElement("div");
+    el.className = role === "user"
+      ? "ml-auto max-w-[85%] rounded-2xl rounded-br-md bg-brand-600 px-3.5 py-2 text-white"
+      : "max-w-[90%] rounded-2xl rounded-bl-md border border-line bg-white px-3.5 py-2 leading-relaxed";
+    el.innerHTML = render(text);
+    log.appendChild(el);
+    log.scrollTop = log.scrollHeight;
+    return el;
+  }
+
+  function paint() {
+    log.innerHTML = "";
+    bubble("assistant", GREETING);
+    history.forEach((m) => bubble(m.role, m.content));
+    suggest.style.display = history.length ? "none" : "";
+  }
+
+  function toggle(open: boolean) {
+    panel.classList.toggle("hidden", !open);
+    openBtn.classList.toggle("hidden", open);
+    openBtn.setAttribute("aria-expanded", String(open));
+    if (open) { paint(); input.focus(); }
+  }
+
+  async function send(text: string) {
+    if (busy || !text.trim()) return;
+    busy = true;
+    history.push({ role: "user", content: text.trim() });
+    suggest.style.display = "none";
+    bubble("user", text.trim());
+    input.value = "";
+    const out = bubble("assistant", "…");
+    let acc = "";
+    try {
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({ messages: history.slice(-12) }),
+      });
+      if (!res.ok || !res.body) throw new Error(await res.text());
+      const reader = res.body.getReader();
+      const dec = new TextDecoder();
+      for (;;) {
+        const { done, value } = await reader.read();
+        if (done) break;
+        acc += dec.decode(value, { stream: true });
+        out.innerHTML = render(acc);
+        log.scrollTop = log.scrollHeight;
+      }
+      if (!acc.trim()) throw new Error("vacío");
+      history.push({ role: "assistant", content: acc });
+    } catch {
+      acc = "Lo siento, no pude responder ahora. Escríbenos por WhatsApp y te atendemos.";
+      out.innerHTML = render(acc);
+      history.pop();
+    } finally {
+      sessionStorage.setItem(KEY, JSON.stringify(history.slice(-20)));
+      busy = false;
+    }
+  }
+
+  openBtn.addEventListener("click", () => toggle(true));
+  document.getElementById("chat-close")!.addEventListener("click", () => toggle(false));
+  form.addEventListener("submit", (e) => { e.preventDefault(); send(input.value); });
+  input.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(input.value); }
+  });
+  suggest.querySelectorAll<HTMLButtonElement>("[data-q]").forEach((b) => b.addEventListener("click", () => send(b.dataset.q!)));
+  document.querySelectorAll<HTMLElement>("[data-open-chat]").forEach((b) => b.addEventListener("click", () => toggle(true)));
+</script>

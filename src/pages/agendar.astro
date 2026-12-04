@@ -1,0 +1,9 @@
+---
+// Punto de entrada público para agendar: redirige al panel o al registro.
+const servicio = Astro.url.searchParams.get("servicio");
+const target = `/panel/propietario/citas${servicio ? `?servicio=${encodeURIComponent(servicio)}` : ""}`;
+const user = Astro.locals.user;
+if (user?.role === "PROPIETARIO") return Astro.redirect(target);
+if (user) return Astro.redirect("/panel");
+return Astro.redirect(`/registro?next=${encodeURIComponent(target)}`);
+---

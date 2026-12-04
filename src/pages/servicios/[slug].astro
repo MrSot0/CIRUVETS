@@ -1,0 +1,70 @@
+---
+import Site from "../../layouts/Site.astro";
+import Icon from "../../components/Icon.astro";
+import Faq from "../../components/Faq.astro";
+import ServiceCard from "../../components/ServiceCard.astro";
+import { SERVICES, whatsappLink, type Service } from "../../lib/site";
+import { serviceSchema, faqSchema, breadcrumbs } from "../../lib/schema";
+
+export const prerender = true;
+export function getStaticPaths() {
+  return SERVICES.map((s) => ({ params: { slug: s.slug }, props: { s } }));
+}
+const { s } = Astro.props as { s: Service };
+const others = SERVICES.filter((x) => x.slug !== s.slug).slice(0, 3);
+---
+<Site
+  title={`${s.name} en Maracaibo`}
+  description={`${s.short} Atención en Maracaibo, San Francisco y el Zulia. Agenda tu cita en línea.`}
+  jsonLd={[serviceSchema(s), faqSchema(s.faqs), breadcrumbs([{ name: "Inicio", path: "/" }, { name: "Servicios", path: "/#servicios" }, { name: s.name, path: `/servicios/${s.slug}` }])]}
+>
+  <section class="bg-ink py-16 text-white sm:py-20">
+    <div class="container-x">
+      <nav class="text-sm text-white/60" aria-label="Migas de pan">
+        <a href="/" class="hover:text-white">Inicio</a> / <a href="/#servicios" class="hover:text-white">Servicios</a> / <span class="text-white">{s.name}</span>
+      </nav>
+      <div class="mt-8 flex items-start gap-5">
+        <span class="hidden size-16 shrink-0 place-items-center rounded-2xl bg-brand-600 sm:grid"><Icon name={s.icon} class="size-8" /></span>
+        <div>
+          <h1 class="text-3xl font-extrabold sm:text-5xl">{s.name} en Maracaibo</h1>
+          <p class="mt-4 max-w-2xl text-lg text-white/75">{s.intro}</p>
+          <div class="mt-8 flex flex-wrap gap-3">
+            <a href={`/agendar?servicio=${s.slug}`} class="btn-primary px-6 py-3"><Icon name="calendar" /> Agendar {s.name.toLowerCase()}</a>
+            <a href={whatsappLink(`Hola, quiero información sobre ${s.name}`)} target="_blank" rel="noopener" class="btn border border-white/25 px-6 py-3 text-white hover:bg-white/10">Consultar por WhatsApp</a>
+          </div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <section class="py-16 sm:py-20">
+    <div class="container-x grid gap-8 lg:grid-cols-2">
+      <div class="card p-7">
+        <h2 class="text-xl font-bold">Qué incluye</h2>
+        <ul class="mt-5 space-y-3">
+          {s.includes.map((i) => <li class="flex gap-3 text-ink-soft"><Icon name="check" class="mt-0.5 size-5 shrink-0 text-brand-600" /> {i}</li>)}
+        </ul>
+      </div>
+      <div class="card bg-brand-50 p-7">
+        <h2 class="text-xl font-bold">¿Para quién es?</h2>
+        <ul class="mt-5 space-y-3">
+          {s.forWho.map((i) => <li class="flex gap-3 text-ink-soft"><Icon name="paw" class="mt-0.5 size-5 shrink-0 text-accent" /> {i}</li>)}
+        </ul>
+      </div>
+    </div>
+  </section>
+
+  <section class="pb-16 sm:pb-20">
+    <div class="container-x grid gap-10 lg:grid-cols-3">
+      <h2 class="text-2xl font-extrabold">Preguntas sobre {s.name.toLowerCase()}</h2>
+      <div class="lg:col-span-2"><Faq items={s.faqs} /></div>
+    </div>
+  </section>
+
+  <section class="bg-surface py-16">
+    <div class="container-x">
+      <h2 class="text-2xl font-extrabold">Otros servicios</h2>
+      <div class="mt-8 grid gap-5 md:grid-cols-3">{others.map((o) => <ServiceCard service={o} />)}</div>
+    </div>
+  </section>
+</Site>

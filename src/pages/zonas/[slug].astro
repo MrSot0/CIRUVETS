@@ -1,0 +1,40 @@
+---
+import Site from "../../layouts/Site.astro";
+import Icon from "../../components/Icon.astro";
+import ServiceCard from "../../components/ServiceCard.astro";
+import { ZONES, SERVICES, SITE, whatsappLink } from "../../lib/site";
+import { localBusiness, breadcrumbs } from "../../lib/schema";
+
+export const prerender = true;
+export function getStaticPaths() {
+  return ZONES.map((z) => ({ params: { slug: z.slug }, props: { z } }));
+}
+const { z } = Astro.props as { z: (typeof ZONES)[number] };
+---
+<Site
+  title={z.title}
+  description={`${z.text} ${SITE.name}: cirugía veterinaria especializada.`}
+  jsonLd={[localBusiness(), breadcrumbs([{ name: "Inicio", path: "/" }, { name: z.name, path: `/zonas/${z.slug}` }])]}
+>
+  <section class="bg-ink py-16 text-white sm:py-20">
+    <div class="container-x max-w-4xl">
+      <p class="inline-flex items-center gap-2 text-sm text-brand-300"><Icon name="pin" class="size-4" /> {z.name}, Zulia</p>
+      <h1 class="mt-4 text-3xl font-extrabold sm:text-5xl">{z.title}</h1>
+      <p class="mt-5 text-lg text-white/75">{z.text}</p>
+      <div class="mt-8 flex flex-wrap gap-3">
+        <a href="/agendar" class="btn-primary px-6 py-3"><Icon name="calendar" /> Agendar cita</a>
+        <a href={whatsappLink(`Hola, escribo desde ${z.name}`)} target="_blank" rel="noopener" class="btn border border-white/25 px-6 py-3 text-white hover:bg-white/10">WhatsApp</a>
+      </div>
+    </div>
+  </section>
+  <section class="py-16">
+    <div class="container-x">
+      <h2 class="text-2xl font-extrabold">Servicios para mascotas de {z.name}</h2>
+      <div class="mt-8 grid gap-5 sm:grid-cols-2 lg:grid-cols-3">{SERVICES.map((s) => <ServiceCard service={s} />)}</div>
+      <div class="mt-14 rounded-2xl bg-surface p-7">
+        <h2 class="text-lg font-bold">Atendemos pacientes de</h2>
+        <ul class="mt-4 flex flex-wrap gap-2">{z.near.map((n) => <li class="badge bg-white px-3 py-1 text-sm text-ink-soft ring-1 ring-line">{n}</li>)}</ul>
+      </div>
+    </div>
+  </section>
+</Site>

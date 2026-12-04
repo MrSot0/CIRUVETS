@@ -1,0 +1,44 @@
+---
+import Panel from "../../../layouts/Panel.astro";
+import Empty from "../../../components/panel/Empty.astro";
+import { db } from "../../../lib/db";
+import { str } from "../../../lib/forms";
+import { fmtDateTime } from "../../../lib/format";
+import { whatsappTo } from "../../../lib/site";
+
+if (Astro.request.method === "POST") {
+  const fd = await Astro.request.formData();
+  const id = str(fd, "id", 40);
+  if (str(fd, "action", 20) === "delete") await db.contactMessage.delete({ where: { id } }).catch(() => {});
+  else await db.contactMessage.update({ where: { id }, data: { read: true } }).catch(() => {});
+  return Astro.redirect(Astro.url.pathname);
+}
+const msgs = await db.contactMessage.findMany({ orderBy: [{ read: "asc" }, { createdAt: "desc" }], take: 200 });
+---
+<Panel title="Mensajes del sitio web" subtitle="Enviados desde el formulario de contacto.">
+  {msgs.length === 0 ? <Empty icon="mail" title="No hay mensajes" /> : (
+    <div class="space-y-3">
+      {msgs.map((m) => (
+        <article class={`card ${m.read ? "" : "border-brand-300 bg-brand-50/40"}`}>
+          <div class="flex flex-wrap items-start justify-between gap-3">
+            <div>
+              <p class="font-semibold">{m.name} {!m.read && <span class="badge ml-1 bg-accent text-white">Nuevo</span>}</p>
+              <p class="text-sm text-ink-soft">
+                {m.email && <a class="hover:underline" href={`mailto:${m.email}`}>{m.email}</a>}
+                {m.email && m.phone && " · "}
+                {m.phone && <a class="hover:underline" target="_blank" rel="noopener" href={whatsappTo(m.phone, `Hola ${m.name}, te escribimos de CIRUVETS.`)}>{m.phone}</a>}
+                {" · "}{fmtDateTime(m.createdAt)}
+              </p>
+            </div>
+            <form method="post" class="flex gap-2">
+              <input type="hidden" name="id" value={m.id} />
+              {!m.read && <button name="action" value="read" class="btn-ghost btn-sm">Marcar leído</button>}
+              <button name="action" value="delete" class="btn-sm text-red-600 hover:underline" onclick="return confirm('¿Eliminar mensaje?')">Eliminar</button>
+            </form>
+          </div>
+          <p class="mt-3 whitespace-pre-line text-sm">{m.message}</p>
+        </article>
+      ))}
+    </div>
+  )}
+</Panel>

@@ -1,0 +1,110 @@
+---
+import Icon from "./Icon.astro";
+import { HERO_MEDIA, whatsappLink } from "../lib/site";
+---
+<section class="relative isolate overflow-hidden bg-ink text-white">
+  <!-- Fondo: vídeo → carrusel de imágenes → degradado -->
+  <div class="absolute inset-0 -z-10" aria-hidden="true">
+    <div class="hero-fallback absolute inset-0"></div>
+    <div id="hero-slides" class="absolute inset-0">
+      {HERO_MEDIA.images.map((img, i) => (
+        <img src={img.src} alt="" loading={i === 0 ? "eager" : "lazy"} class="hero-slide absolute inset-0 size-full object-cover opacity-0" onerror="this.remove()" />
+      ))}
+    </div>
+    <video id="hero-video" class="absolute inset-0 size-full object-cover opacity-0 transition-opacity duration-700" muted loop playsinline preload="metadata" poster={HERO_MEDIA.video.poster}>
+      <source src={HERO_MEDIA.video.webm} type="video/webm" />
+      <source src={HERO_MEDIA.video.mp4} type="video/mp4" />
+    </video>
+    <div class="absolute inset-0 bg-gradient-to-r from-ink via-ink/80 to-ink/30"></div>
+    <div class="absolute inset-x-0 bottom-0 h-32 bg-gradient-to-t from-ink/80 to-transparent"></div>
+  </div>
+
+  <div class="container-x grid min-h-[86vh] items-center py-20 lg:grid-cols-12">
+    <div class="lg:col-span-7">
+      <p class="mb-5 inline-flex items-center gap-2 rounded-full border border-white/15 bg-white/5 px-3 py-1 text-xs font-medium text-brand-100 backdrop-blur">
+        <span class="size-1.5 rounded-full bg-accent"></span> Maracaibo · San Francisco · Zulia
+      </p>
+      <h1 class="text-4xl font-extrabold leading-[1.05] sm:text-5xl lg:text-6xl">
+        Cirugía veterinaria <span class="text-brand-300">especializada</span> para tu mejor amigo
+      </h1>
+      <p class="mt-6 max-w-xl text-lg text-white/75">
+        Traumatología, cirugía reconstructiva, esterilización y medicina interna con anestesia monitorizada y seguimiento en línea de cada caso.
+      </p>
+      <div class="mt-9 flex flex-wrap gap-3">
+        <a href="/agendar" class="btn-primary px-6 py-3 text-base"><Icon name="calendar" /> Agendar cita</a>
+        <a href={whatsappLink()} target="_blank" rel="noopener" class="btn border border-white/25 bg-white/5 px-6 py-3 text-base text-white hover:bg-white/15"><Icon name="phone" /> WhatsApp</a>
+      </div>
+      <dl class="mt-14 grid max-w-lg grid-cols-3 gap-6 border-t border-white/10 pt-6">
+        <div><dt class="text-xs text-white/60">Especialidad</dt><dd class="font-display text-base font-bold sm:text-xl">Cirugía</dd></div>
+        <div><dt class="text-xs text-white/60">Anestesia</dt><dd class="font-display text-base font-bold sm:text-xl">Monitorizada</dd></div>
+        <div><dt class="text-xs text-white/60">Seguimiento</dt><dd class="font-display text-base font-bold sm:text-xl">En línea</dd></div>
+      </dl>
+    </div>
+  </div>
+
+  <button id="hero-toggle" class="absolute bottom-5 right-5 hidden items-center gap-1.5 rounded-full bg-white/10 px-3 py-1.5 text-xs text-white/80 backdrop-blur hover:bg-white/20 sm:bottom-6" aria-pressed="false">
+    Pausar fondo
+  </button>
+</section>
+
+<style>
+  .hero-fallback {
+    background:
+      radial-gradient(60% 80% at 85% 30%, rgb(18 150 138 / 0.45), transparent 60%),
+      radial-gradient(40% 50% at 70% 85%, rgb(242 107 58 / 0.25), transparent 60%),
+      linear-gradient(135deg, #0b2530, #06302d);
+  }
+  .hero-slide { transition: opacity 1.2s ease; }
+  .hero-slide.is-on { opacity: 1; animation: kenburns 9s ease-out both; }
+  @keyframes kenburns { from { transform: scale(1.12); } to { transform: scale(1); } }
+  @media (prefers-reduced-motion: reduce) { .hero-slide.is-on { animation: none; } }
+</style>
+
+<script>
+  const video = document.getElementById("hero-video") as HTMLVideoElement | null;
+  const toggle = document.getElementById("hero-toggle") as HTMLButtonElement | null;
+  const reduce = matchMedia("(prefers-reduced-motion: reduce)").matches;
+  let timer: number | undefined;
+  let paused = reduce;
+
+  function slides() { return [...document.querySelectorAll<HTMLImageElement>(".hero-slide")]; }
+
+  function startSlides() {
+    const list = slides();
+    if (!list.length) return;
+    let i = 0;
+    list[0].classList.add("is-on");
+    toggle?.classList.replace("hidden", "flex");
+    if (reduce || list.length < 2) return;
+    timer = window.setInterval(() => {
+      if (paused) return;
+      const cur = slides();
+      if (cur.length < 2) return;
+      cur[i % cur.length].classList.remove("is-on");
+      i = (i + 1) % cur.length;
+      cur[i].classList.add("is-on");
+    }, 6000);
+  }
+
+  if (video) {
+    video.addEventListener("canplay", () => {
+      video.style.opacity = "1";
+      toggle?.classList.replace("hidden", "flex");
+      if (!reduce) video.play().catch(() => {});
+      clearInterval(timer);
+    }, { once: true });
+    // Si ninguna fuente del vídeo carga, usamos el carrusel de imágenes.
+    const sources = video.querySelectorAll("source");
+    let failed = 0;
+    sources.forEach((s) => s.addEventListener("error", () => { if (++failed === sources.length) { video.remove(); startSlides(); } }));
+    video.load();
+  } else startSlides();
+
+  toggle?.addEventListener("click", () => {
+    paused = !paused;
+    if (video?.isConnected) paused ? video.pause() : video.play().catch(() => {});
+    toggle.textContent = paused ? "Reanudar fondo" : "Pausar fondo";
+    toggle.setAttribute("aria-pressed", String(paused));
+  });
+  if (reduce && toggle) toggle.textContent = "Reanudar fondo";
+</script>

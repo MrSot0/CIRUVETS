@@ -1,0 +1,104 @@
+---
+import Panel from "../../../layouts/Panel.astro";
+import Alert from "../../../components/Alert.astro";
+import { db } from "../../../lib/db";
+import { str, isEmail } from "../../../lib/forms";
+import { hashPassword, ROLES, ROLE_LABEL, type Role } from "../../../lib/auth";
+import { fmtDate } from "../../../lib/format";
+
+const me = Astro.locals.user!;
+let error: string | null = null;
+
+if (Astro.request.method === "POST") {
+  const fd = await Astro.request.formData();
+  const action = str(fd, "action", 20);
+  const id = str(fd, "id", 40);
+  if (action === "create") {
+    const name = str(fd, "name", 80), email = str(fd, "email", 120).toLowerCase(), role = str(fd, "role", 20) as Role;
+    const password = str(fd, "password", 200);
+    if (!name || !isEmail(email)) error = "Nombre y correo válidos son obligatorios.";
+    else if (!ROLES.includes(role)) error = "Rol no válido.";
+    else if (password.length < 8) error = "La contraseña temporal debe tener al menos 8 caracteres.";
+    else if (await db.user.findUnique({ where: { email } })) error = "Ya existe un usuario con ese correo.";
+    else {
+      await db.user.create({ data: { name, email, role, phone: str(fd, "phone", 30) || null, specialty: str(fd, "specialty", 80) || null, passwordHash: await hashPassword(password) } });
+      return Astro.redirect("/panel/admin/usuarios?ok=Usuario+creado");
+    }
+  } else if (id === me.id) {
+    error = "No puedes cambiar tu propio rol ni desactivar tu cuenta.";
+  } else if (action === "role") {
+    const role = str(fd, "role", 20) as Role;
+    if (ROLES.includes(role)) await db.user.update({ where: { id }, data: { role } });
+    return Astro.redirect(Astro.url.pathname + Astro.url.search);
+  } else if (action === "toggle") {
+    const u = await db.user.findUnique({ where: { id } });
+    if (u) await db.user.update({ where: { id }, data: { active: !u.active } });
+    return Astro.redirect(Astro.url.pathname + Astro.url.search);
+  }
+}
+
+const q = (Astro.url.searchParams.get("q") ?? "").trim().slice(0, 60);
+const rf = Astro.url.searchParams.get("rol") ?? "";
+const users = await db.user.findMany({
+  where: {
+    ...(ROLES.includes(rf as Role) ? { role: rf } : {}),
+    ...(q ? { OR: [{ name: { contains: q, mode: "insensitive" as const } }, { email: { contains: q, mode: "insensitive" as const } }] } : {}),
+  },
+  include: { _count: { select: { pets: true, vetCases: true } } },
+  orderBy: { createdAt: "desc" },
+  take: 200,
+});
+---
+<Panel title="Usuarios y roles" subtitle="Crea veterinarios y administradores, cambia roles o desactiva cuentas.">
+  <Alert type="ok" message={Astro.url.searchParams.get("ok")} />
+  <Alert message={error} />
+  <div class="grid gap-6 xl:grid-cols-[1fr_340px]">
+    <section>
+      <form class="mb-4 flex flex-wrap gap-2" role="search">
+        <input class="input max-w-xs" name="q" value={q} placeholder="Buscar por nombre o correo" aria-label="Buscar" />
+        <select class="input w-auto" name="rol" aria-label="Filtrar por rol"><option value="">Todos los roles</option>{ROLES.map((r) => <option value={r} selected={rf === r}>{ROLE_LABEL[r]}</option>)}</select>
+        <button class="btn-brand">Filtrar</button>
+      </form>
+      <div class="card overflow-x-auto p-0">
+        <table class="tbl">
+          <thead><tr><th>Usuario</th><th>Rol</th><th>Actividad</th><th>Alta</th><th>Estado</th></tr></thead>
+          <tbody>{users.map((u) => (
+            <tr class={u.active ? "" : "opacity-60"}>
+              <td><p class="font-medium">{u.name}</p><p class="text-xs text-ink-soft">{u.email}{u.phone && ` · ${u.phone}`}</p></td>
+              <td>
+                {u.id === me.id ? <span class="badge bg-ink text-white">{ROLE_LABEL[u.role as Role]} (tú)</span> : (
+                  <form method="post" class="flex gap-1">
+                    <input type="hidden" name="action" value="role" /><input type="hidden" name="id" value={u.id} />
+                    <select name="role" class="input w-auto py-1 text-xs" aria-label={`Rol de ${u.name}`} onchange="this.form.requestSubmit()">
+                      {ROLES.map((r) => <option value={r} selected={u.role === r}>{ROLE_LABEL[r]}</option>)}
+                    </select>
+                  </form>
+                )}
+              </td>
+              <td class="text-xs text-ink-soft">{u.role === "PROPIETARIO" ? `${u._count.pets} mascota(s)` : `${u._count.vetCases} caso(s)`}</td>
+              <td class="whitespace-nowrap text-xs">{fmtDate(u.createdAt)}</td>
+              <td>
+                {u.id !== me.id && (
+                  <form method="post"><input type="hidden" name="action" value="toggle" /><input type="hidden" name="id" value={u.id} />
+                    <button class={`btn-sm ${u.active ? "text-red-600" : "text-emerald-700"} hover:underline`}>{u.active ? "Desactivar" : "Activar"}</button></form>
+                )}
+              </td>
+            </tr>
+          ))}</tbody>
+        </table>
+      </div>
+    </section>
+
+    <form method="post" class="card h-fit space-y-3">
+      <h2 class="font-bold">Crear usuario</h2>
+      <input type="hidden" name="action" value="create" />
+      <div><label class="label" for="n">Nombre</label><input class="input" id="n" name="name" required maxlength="80" /></div>
+      <div><label class="label" for="e">Correo</label><input class="input" id="e" name="email" type="email" required /></div>
+      <div><label class="label" for="ph">Teléfono</label><input class="input" id="ph" name="phone" type="tel" /></div>
+      <div><label class="label" for="r">Rol</label><select class="input" id="r" name="role">{ROLES.map((r) => <option value={r} selected={r === "VETERINARIO"}>{ROLE_LABEL[r]}</option>)}</select></div>
+      <div><label class="label" for="sp">Especialidad (veterinarios)</label><input class="input" id="sp" name="specialty" maxlength="80" placeholder="Ej.: Traumatología" /></div>
+      <div><label class="label" for="pw">Contraseña temporal</label><input class="input" id="pw" name="password" type="text" required minlength="8" autocomplete="off" /></div>
+      <button class="btn-brand w-full">Crear</button>
+    </form>
+  </div>
+</Panel>

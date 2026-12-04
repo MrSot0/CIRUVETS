@@ -1,0 +1,73 @@
+---
+import Panel from "../../../layouts/Panel.astro";
+import Badge from "../../../components/panel/Badge.astro";
+import Empty from "../../../components/panel/Empty.astro";
+import { db } from "../../../lib/db";
+import { str } from "../../../lib/forms";
+import { fmtDateTime } from "../../../lib/format";
+import { serviceBySlug } from "../../../lib/site";
+
+const user = Astro.locals.user!;
+const isAdmin = user.role === "ADMIN";
+
+if (Astro.request.method === "POST") {
+  const fd = await Astro.request.formData();
+  const id = str(fd, "id", 40);
+  const action = str(fd, "action", 20);
+  const appt = await db.appointment.findUnique({ where: { id } });
+  const mayEdit = appt && (isAdmin || appt.vetId === user.id || appt.vetId === null);
+  if (mayEdit) {
+    if (action === "confirm") await db.appointment.update({ where: { id }, data: { status: "CONFIRMADA", vetId: appt.vetId ?? user.id } });
+    if (action === "complete") await db.appointment.update({ where: { id }, data: { status: "COMPLETADA", vetId: appt.vetId ?? user.id } });
+    if (action === "cancel") await db.appointment.update({ where: { id }, data: { status: "CANCELADA" } });
+  }
+  return Astro.redirect(Astro.url.pathname + Astro.url.search);
+}
+
+const vista = Astro.url.searchParams.get("vista") ?? "proximas";
+const now = new Date();
+const where =
+  vista === "historial" ? { date: { lt: now } } :
+  vista === "mias" ? { vetId: user.id, date: { gte: new Date(now.getTime() - 864e5) } } :
+  { date: { gte: new Date(now.getTime() - 3 * 3600e3) }, status: { in: ["PENDIENTE", "CONFIRMADA"] } };
+const appts = await db.appointment.findMany({
+  where, include: { pet: true, owner: { select: { name: true, phone: true } }, vet: { select: { name: true } } },
+  orderBy: { date: vista === "historial" ? "desc" : "asc" }, take: 100,
+});
+const tabs = [["proximas", "Próximas"], ["mias", "Asignadas a mí"], ["historial", "Historial"]];
+---
+<Panel title="Agenda" subtitle="Confirma, completa o cancela las citas de la clínica.">
+  <nav class="mb-5 flex gap-2" aria-label="Filtro de citas">
+    {tabs.map(([k, l]) => <a href={`?vista=${k}`} class={`rounded-full px-4 py-1.5 text-sm font-medium ${vista === k ? "bg-ink text-white" : "bg-white text-ink-soft ring-1 ring-line"}`}>{l}</a>)}
+  </nav>
+  {appts.length === 0 ? <Empty icon="calendar" title="No hay citas en esta vista" /> : (
+    <div class="card overflow-x-auto p-0">
+      <table class="tbl">
+        <thead><tr><th>Fecha</th><th>Paciente</th><th>Propietario</th><th>Servicio</th><th>Veterinario</th><th>Estado</th><th class="text-right">Acciones</th></tr></thead>
+        <tbody>{appts.map((a) => {
+          const mayEdit = isAdmin || a.vetId === user.id || a.vetId === null;
+          return (
+            <tr>
+              <td class="whitespace-nowrap font-medium">{fmtDateTime(a.date)}</td>
+              <td>{a.pet.name}<span class="block text-xs text-ink-soft">{a.pet.species}</span></td>
+              <td>{a.owner.name}{a.owner.phone && <span class="block text-xs text-ink-soft">{a.owner.phone}</span>}</td>
+              <td>{serviceBySlug(a.service)?.name ?? a.service}{a.notes && <span class="block max-w-xs text-xs text-ink-soft">{a.notes}</span>}</td>
+              <td>{a.vet?.name ?? <span class="text-ink-soft">—</span>}</td>
+              <td><Badge value={a.status} /></td>
+              <td class="text-right">
+                {mayEdit && ["PENDIENTE", "CONFIRMADA"].includes(a.status) && (
+                  <form method="post" class="inline-flex gap-1.5">
+                    <input type="hidden" name="id" value={a.id} />
+                    {a.status === "PENDIENTE" && <button name="action" value="confirm" class="btn-ghost btn-sm">Confirmar</button>}
+                    <button name="action" value="complete" class="btn-ghost btn-sm">Completar</button>
+                    <button name="action" value="cancel" class="btn-sm text-red-600 hover:underline" onclick="return confirm('¿Cancelar la cita?')">Cancelar</button>
+                  </form>
+                )}
+              </td>
+            </tr>
+          );
+        })}</tbody>
+      </table>
+    </div>
+  )}
+</Panel>
